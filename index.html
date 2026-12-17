@@ -296,7 +296,7 @@ function fire(){
   // shell casing
   S.parts.push({x:W*.78,y:H*.72,vx:rnd(120,260),vy:rnd(-420,-300),t:.9,c:g.pel>1?'#b8322b':'#d9a84a',r:3,g:1400});
   if(S.duel){let dm=0,head=false;
-    for(let i=0;i<g.pel;i++){const sp=g.spread*F0*(S.scoped?.2:1),a2=Math.random()*6.28,r2=Math.random()*sp,h=personAt(W/2+Math.cos(a2)*r2,H/2+Math.sin(a2)*r2);if(h){dm+=g.dmg*(h.head?2:1)*.5;head=head||h.head}}
+    for(let i=0;i<g.pel;i++){const sp=g.spread*F0*(S.scoped?.2:1),a2=Math.random()*6.28,r2=Math.random()*sp,h=personAt(W/2+Math.cos(a2)*r2,H/2+Math.sin(a2)*r2);if(h){dm=Math.max(dm,h.head?20:8);head=head||h.head}}
     D.net.send({t:'shot'});
     if(dm>0){D.net.send({t:'hit',d:Math.round(dm)});S.hits++;S.hitmark=.25;S.headmark=head;head?(sfx.head(),S.heads++):sfx.hit()}
     if(a.mag==0)setTimeout(()=>S&&S.ammo[S.gun]==a&&a.mag==0&&reload(),250);return}
@@ -304,7 +304,7 @@ function fire(){
   for(let i=0;i<g.pel;i++){
     const sp=(g.spread+(S.scoped?0:0))*F0*(S.scoped?.2:1);const a2=Math.random()*6.28,r2=Math.random()*sp;
     const x=W/2+Math.cos(a2)*r2,y=H/2+Math.sin(a2)*r2;const h=hitAt(x,y);
-    if(h){const o=hits.get(h.e)||{d:0,head:false,x:h.x,y:h.y};o.d+=g.dmg*(h.head?(h.e.T.armor?1.6:2.5):1);o.head=o.head||h.head;hits.set(h.e,o)}
+    if(h){const o=hits.get(h.e)||{d:0,head:false,x:h.x,y:h.y};o.d+=h.head?(h.e.kind=='boss'?g.dmg*2.5:1e6):g.dmg;o.head=o.head||h.head;hits.set(h.e,o)}
     else if(g.pel>1)S.parts.push({x,y,vx:0,vy:0,t:.25,c:'rgba(230,230,210,.8)',r:2,g:0});
   }
   for(const[e,o]of hits){
