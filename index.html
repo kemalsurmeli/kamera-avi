@@ -126,6 +126,42 @@ function spawn(kind){
     ph:Math.random()*6.28,hitT:0,sp:T.speed*(1+S.level*.08)});
   const e=S.enemies[S.enemies.length-1];e.max=e.hp;
 }
+/* ---------- find object edges in camera frame ---------- */
+const gc=document.createElement('canvas'),gx=gc.getContext('2d',{willReadFrequently:true});
+function findEdge(){
+  const GW=96,GH=Math.max(24,Math.round(GW*H/W));gc.width=GW;gc.height=GH;
+  const vw=vid.videoWidth,vh=vid.videoHeight;if(!vw||vid.readyState<2)return null;
+  const sc=Math.max(W/vw,H/vh),sw=W/sc,sh=H/sc;
+  try{gx.drawImage(vid,(vw-sw)/2,(vh-sh)/2,sw,sh,0,0,GW,GH)}catch(e){return null}
+  const d=gx.getImageData(0,0,GW,GH).data,L=new Float32Array(GW*GH);
+  for(let i=0;i<GW*GH;i++)L[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;
+  const B=8,cands=[];
+  for(let by=1;by<Math.floor(GH/B)-1;by++)for(let bx=1;bx<Math.floor(GW/B)-1;bx++){
+    const cols=new Float32Array(B),rows=new Float32Array(B);
+    for(let y=0;y<B;y++)for(let x=0;x<B;x++){const X=bx*B+x,Y=by*B+y,i=Y*GW+X;
+      const h=Math.abs(L[i+1]-L[i-1]),v=Math.abs(L[i+GW]-L[i-GW]);
+      if(h>18&&h>v*1.5)cols[x]+=h;if(v>18&&v>h*1.5)rows[y]+=v}
+    let cx=0,ry=0;for(let k=1;k<B;k++){if(cols[k]>cols[cx])cx=k;if(rows[k]>rows[ry])ry=k}
+    // long straight line inside block = object edge
+    if(cols[cx]>B*30)cands.push({sc:cols[cx],vert:true,x:(bx*B+cx+.5)/GW*W,y:(by*B+B/2)/GH*H});
+    if(rows[ry]>B*30)cands.push({sc:rows[ry],vert:false,x:(bx*B+B/2)/GW*W,y:(by*B+ry+.5)/GH*H});
+  }
+  if(!cands.length)return null;
+  cands.sort((a,b)=>b.sc-a.sc);
+  return cands[Math.floor(Math.random()*Math.min(6,cands.length))];
+}
+function spawnPeek(kind){
+  let ed=findEdge();
+  if(!ed)ed={vert:Math.random()<.5,x:rnd(.25,.75)*W,y:rnd(.3,.7)*H,fake:true};
+  const T=TYPES[kind],dist=kind=='boss'?14:rnd(9,13);
+  const dir=norm([fwd[0]+right[0]*(ed.x-W/2)/F-up[0]*(ed.y-H/2)/F,fwd[1]+right[1]*(ed.x-W/2)/F-up[1]*(ed.y-H/2)/F,fwd[2]+right[2]*(ed.x-W/2)/F-up[2]*(ed.y-H/2)/F]);
+  const A=dir.map(v=>v*dist);
+  let out,side=1;
+  if(ed.vert){side=ed.x<W/2?1:-1;out=right.map(v=>v*side)}else{out=up.slice()}
+  spawn(kind);const e=S.enemies[S.enemies.length-1];
+  e.peek={A,out,vert:ed.vert,side,k:0,dur:kind=='zip'?.6:1.1,ups:kind=='zip'||Math.random()<.35?1:0};
+  e.p=A.map((v,i)=>v-out[i]*T.r*1.2);
+}
 function levelUp(){
   S.level++;S.kills=0;S.need=6+S.level*3;S.bossOut=false;
   S.hp=Math.min(S.maxHp,S.hp+1);S.banner={t:2.2,txt:'Seviye '+S.level};sfx.lvl();
@@ -143,11 +179,12 @@ cv.addEventListener('pointermove',e=>{if(e.pointerId!==pid||gyro)return;const dx
 cv.addEventListener('pointerup',e=>{if(e.pointerId!==pid)return;pid=null;if(!gyro&&moved<12)shoot()});
 addEventListener('keydown',e=>{if(e.code=='Space')shoot()});
 
+function shown(e){if(!e.peek)return true;const P=e.peek;return dot([e.p[0]-P.A[0],e.p[1]-P.A[1],e.p[2]-P.A[2]],P.out)>-.3*e.T.r}
 function shoot(){
   if(!S||!S.alive)return;
   S.recoil=1;S.flash=1;S.shots++;sfx.shot();
   let best=null,bz=1e9;
-  for(const e of S.enemies){const q=project(e.p);if(!q)continue;const r=q.s*e.T.r*1.15;
+  for(const e of S.enemies){const q=project(e.p);if(!q||!shown(e))continue;const r=q.s*e.T.r*1.15;
     if(Math.hypot(q.x-W/2,q.y-H/2)<r+8&&q.z<bz){best=e;bz=q.z}}
   if(!best)return;
   S.hits++;best.hp--;best.hitT=.15;sfx.hit();
@@ -231,7 +268,7 @@ function hud(t){
     ctx.save();ctx.translate(ax,ay);ctx.rotate(a);ctx.fillStyle=e.T.col;ctx.globalAlpha=.6+.4*Math.sin(t*8);
     ctx.beginPath();ctx.moveTo(16,0);ctx.lineTo(-8,-11);ctx.lineTo(-8,11);ctx.fill();ctx.restore()}
   // crosshair
-  let onT=false;for(const e of S.enemies){const q=project(e.p);if(q&&Math.hypot(q.x-W/2,q.y-H/2)<q.s*e.T.r*1.15+8)onT=true}
+  let onT=false;for(const e of S.enemies){const q=project(e.p);if(q&&shown(e)&&Math.hypot(q.x-W/2,q.y-H/2)<q.s*e.T.r*1.15+8)onT=true}
   ctx.strokeStyle=onT?'#ff4f5e':'#fff';ctx.lineWidth=2.5;ctx.shadowColor='#000';ctx.shadowBlur=4;
   ctx.beginPath();ctx.arc(W/2,H/2,16,0,7);ctx.moveTo(W/2-28,H/2);ctx.lineTo(W/2-8,H/2);ctx.moveTo(W/2+8,H/2);ctx.lineTo(W/2+28,H/2);
   ctx.moveTo(W/2,H/2-28);ctx.lineTo(W/2,H/2-8);ctx.moveTo(W/2,H/2+8);ctx.lineTo(W/2,H/2+28);ctx.stroke();
@@ -252,11 +289,18 @@ function frame(now){
     const cap=2+Math.floor(S.level*1.3);
     if(S.spawnT<=0&&S.enemies.length<cap){
       const r=Math.random(),L=S.level;
-      if(L%5==0&&!S.bossOut&&S.kills>=S.need/2){spawn('boss');S.bossOut=true}
-      else spawn(L>=3&&r<.18+L*.02?'tank':L>=2&&r<.5?'zip':'blob');
+      if(L%5==0&&!S.bossOut&&S.kills>=S.need/2){spawnPeek('boss');S.bossOut=true}
+      else{const k=L>=3&&r<.18+L*.02?'tank':L>=2&&r<.5?'zip':'blob';Math.random()<.75?spawnPeek(k):spawn(k)}
       S.spawnT=Math.max(.45,2.2-S.level*.17)*rnd(.7,1.3);
     }
     for(let i=S.enemies.length-1;i>=0;i--){const e=S.enemies[i],d=Math.hypot(...e.p);e.hitT-=dt;
+      if(e.peek){const P=e.peek;P.k+=dt/P.dur;
+        // slide out from behind the edge; some duck back once and come out again
+        let f=P.k;if(P.ups){f=P.k<1?P.k*.55:P.k<1.6?.55-(P.k-1)*.9:P.k<2.6?(P.k-1.6):1}
+        f=Math.max(0,Math.min(1,f));const ease=f*f*(3-2*f),off=(-1.2+ease*2.4)*e.T.r;
+        for(let k=0;k<3;k++)e.p[k]=P.A[k]+P.out[k]*off;
+        if(P.k>=(P.ups?2.6:1)){e.peek=null;e.free=.6}
+        continue}
       const dir=[-e.p[0]/d,-e.p[1]/d,-e.p[2]/d];const side=norm(cross(dir,[0,0,1]));const w=Math.sin(t*2+e.ph)*(e.kind=='zip'?2.2:.6);
       for(let k=0;k<3;k++)e.p[k]+=(dir[k]*e.sp+side[k]*w)*dt;
       e.p[2]=Math.max(-1.2,e.p[2]);
@@ -265,7 +309,15 @@ function frame(now){
   }
   // draw enemies far to near
   const vis=S.enemies.map(e=>[e,project(e.p)]).filter(a=>a[1]).sort((a,b)=>b[1].z-a[1].z);
-  for(const[e,q]of vis)drawEnemy(e,q,t);
+  for(const[e,q]of vis){
+    if(e.peek){const a=project(e.peek.A);if(!a)continue;ctx.save();ctx.beginPath();
+      if(e.peek.vert){if(e.peek.side>0)ctx.rect(a.x,-H,W*3,H*3);else ctx.rect(-W*2,-H,W*2+a.x,H*3)}
+      else ctx.rect(-W,-H*2,W*3,H*2+a.y);
+      ctx.clip();drawEnemy(e,q,t);ctx.restore();
+      // dust at the edge while emerging
+      ctx.fillStyle='rgba(255,255,255,.35)';for(let j=0;j<3;j++){const o=Math.sin(t*9+j*2)*q.s*e.T.r*.5;
+        ctx.beginPath();e.peek.vert?ctx.arc(a.x,q.y+o,3,0,7):ctx.arc(q.x+o,a.y,3,0,7);ctx.fill()}}
+    else drawEnemy(e,q,t)}
   for(let i=S.parts.length-1;i>=0;i--){const p=S.parts[i];p.t-=dt;if(p.t<=0){S.parts.splice(i,1);continue}
     p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=600*dt;ctx.globalAlpha=Math.min(1,p.t*2);ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill()}
   ctx.globalAlpha=1;ctx.textAlign='center';ctx.font='800 26px Rubik,sans-serif';
