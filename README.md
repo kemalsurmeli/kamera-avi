@@ -11,4 +11,4 @@ Oyun `models/soldier.glb` dosyasını yükler. Kendi modelini kullanmak için bu
 - Boyut ve yön önemli değil: oyun modeli 1,8 m boya ölçekler ve oyuncuya çevirir. Model +Z yönüne bakmalı (Mixamo varsayılanı).
 - Dosya birkaç MB'ı geçmesin, telefonda hızlı açılsın.
 
-Şu anki örnek model three.js örneklerindeki Mixamo askeridir (Soldier.glb).
+Düşman modeli ve birinci şahıs Desert Eagle modeli (`models/deagle.glb`) Meshy ile üretildi. Draco sıkıştırmalı GLB desteklenir.

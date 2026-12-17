@@ -544,16 +544,18 @@ function frame(now){
   if(S.shake>0){ctx.translate(rnd(-1,1)*S.shake*6,rnd(-1,1)*S.shake*6);S.shake=Math.max(0,S.shake-dt*4)}
   // soldiers far to near (dead ones fall)
   const list=S.enemies.concat(S.dead).map(e=>[e,project(e.p)]).filter(a=>a[1]).sort((a,b)=>b[1].z-a[1].z);
-  const use3d=window.R3D&&R3D.ok;
-  if(use3d){R3D.frame(dt,{fwd,right,up,F,W,H,DPR},list.map(a=>a[0]));for(const[e]of list)overlay3d(e,t)}
-  else for(const[e]of list){
+  const use3d=window.R3D&&R3D.ok,gun3d=window.R3D&&R3D.gunOk&&S.gun=='de'&&!S.scoped;S.muz=null;
+  if(window.R3D&&(R3D.ok||R3D.gunOk)){const g=GUNS[S.gun];
+    S.muz=R3D.frame(dt,{fwd,right,up,F,W,H,DPR,gun:{show:gun3d,recoil:Math.min(1,S.recoil),reload:S.reloading>0?Math.sin(Math.min(1,1-S.reloading/GUNS[S.relGun].rel)*Math.PI):0}},use3d?list.map(a=>a[0]):[]);
+    if(use3d)for(const[e]of list)overlay3d(e,t)}
+  if(!use3d)for(const[e]of list){
     const al=e.die!=null?clamp(1.6-e.die,0,1):1;
     if(e.cov){const a=project(e.cov.A);if(!a)continue;ctx.save();ctx.beginPath();
       if(e.cov.vert){if(e.cov.side>0)ctx.rect(a.x,-H,W*3,H*3);else ctx.rect(-W*2,-H,W*2+a.x,H*3)}else ctx.rect(-W,-H*2,W*3,H*2+a.y);
       ctx.clip();drawSoldier(e,t,al);ctx.restore()}
     else drawSoldier(e,t,al);
   }
-  for(let i=S.dead.length-1;i>=0;i--){S.dead[i].die+=dt;if(S.dead[i].die>1.6)S.dead.splice(i,1)}
+  for(let i=S.dead.length-1;i>=0;i--){S.dead[i].die+=dt;S.dead[i].hitT-=dt;if(S.dead[i].die>1.6)S.dead.splice(i,1)}
   for(let i=S.tracers.length-1;i>=0;i--){const r=S.tracers[i];r.t-=dt;if(r.t<=0){S.tracers.splice(i,1);continue}
     ctx.strokeStyle='rgba(255,220,120,'+r.t*6+')';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(r.x,r.y);ctx.lineTo(r.x+(W/2-r.x)*.35,r.y+(H-r.y)*.35);ctx.stroke()}
   for(let i=S.parts.length-1;i>=0;i--){const p=S.parts[i];p.t-=dt;if(p.t<=0){S.parts.splice(i,1);continue}
@@ -563,6 +565,9 @@ function frame(now){
     ctx.globalAlpha=Math.min(1,p.t*2);ctx.fillStyle=p.txt[0]=='K'?'#ff6a4a':'#e8b341';ctx.strokeStyle='#000';ctx.lineWidth=4;const y=p.y-(1.1-p.t)*50;ctx.strokeText(p.txt,p.x,y);ctx.fillText(p.txt,p.x,y)}
   ctx.globalAlpha=1;
   if(S.scoped){ctx.fillStyle='#000';ctx.beginPath();ctx.rect(0,0,W,H);ctx.arc(W/2,H/2,Math.min(W,H)*.46,0,7,true);ctx.fill('evenodd')}
+  else if(S.muz){if(S.flash>0){const fx=S.muz.mx,fy=S.muz.my,R=Math.min(W,H)*.09;ctx.globalAlpha=S.flash;
+      const gr=ctx.createRadialGradient(fx,fy,0,fx,fy,R*1.4);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'#ffe27a');gr.addColorStop(1,'rgba(255,140,30,0)');ctx.fillStyle=gr;
+      ctx.beginPath();for(let i=0;i<14;i++){const a=i/14*6.283,r=i%2?R*.4:R*(1+Math.random()*.5);ctx.lineTo(fx+Math.cos(a)*r,fy+Math.sin(a)*r)}ctx.fill();ctx.globalAlpha=1}}
   else drawGun(t);
   S.recoil=Math.max(0,S.recoil-dt*6);S.flash=Math.max(0,S.flash-dt*16);S.hitmark-=dt;
   ctx.setTransform(DPR,0,0,DPR,0,0);
@@ -612,6 +617,7 @@ $('again').addEventListener('click',()=>{$('over').hidden=true;newGame()});
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import {DRACOLoader} from 'three/addons/loaders/DRACOLoader.js';
 const cv3=document.getElementById('cv3');let renderer=null;
 try{renderer=new THREE.WebGLRenderer({canvas:cv3,alpha:true,antialias:true})}catch(e){}
 if(renderer){
@@ -619,6 +625,13 @@ if(renderer){
   const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(50,1,.05,300);
   scene.add(new THREE.HemisphereLight(0xffffff,0x4a4636,2.4));const sun=new THREE.DirectionalLight(0xfff4e0,2);sun.position.set(4,10,6);scene.add(sun);
   const M=v=>new THREE.Vector3(v[0],v[2],-v[1]); // game world (z up) -> three (y up)
+  renderer.autoClear=false;
+  // first-person weapon (models/deagle.glb): muzzle points into the scene, wrist kept out of view
+  const gScene=new THREE.Scene(),gCam=new THREE.PerspectiveCamera(50,1,.01,5);
+  gScene.add(new THREE.HemisphereLight(0xffffff,0x3a3a3a,2.6));const gl2=new THREE.DirectionalLight(0xffffff,2.2);gl2.position.set(-1,2,1);gScene.add(gl2);
+  const vm=new THREE.Group(),vmIn=new THREE.Group();vm.add(vmIn);gScene.add(vm);let muz=new THREE.Vector3();
+  const VM={x:.07,y:-.072,z:-.27,yaw:-86*Math.PI/180,cut:.05};
+  const wristCut=new THREE.Plane(),cutLocal=new THREE.Plane(new THREE.Vector3(-1,0,0),VM.cut);
   let tmpl=null,clips=[],scale1=1,footY=0;const objs=new Map();
   // simple rifle carried in the right hand
   function rifle(){const g=new THREE.Group(),m=new THREE.MeshStandardMaterial({color:0x1d1d1b,roughness:.6,metalness:.4}),w=new THREE.MeshStandardMaterial({color:0x5a3a1e,roughness:.8});
@@ -633,13 +646,13 @@ if(renderer){
     let hand=null;root.traverse(o=>{if(!hand&&/right.?hand$/i.test(o.name))hand=o});
     const gun=rifle();gun.traverse(m=>{if(m.isMesh){m.material=m.material.clone();m.material.clippingPlanes=[plane]}});scene.add(gun);gun.scale.setScalar(e.T.size);
     const mixer=new THREE.AnimationMixer(root),act={};
-    for(const c of clips){const n=c.name.toLowerCase();for(const k of['idle','walk','run','shoot','fire','aim','death','die'])if(n.includes(k)&&!act[k])act[k]=mixer.clipAction(c)}
+    for(const c of clips){const n=c.name.toLowerCase();for(const k of['stance','idle','walk','run','shoot','fire','aim','death','die'])if(n.includes(k)&&!act[k])act[k]=mixer.clipAction(c)}
     scene.add(holder);const o={holder,mixer,act,plane,mats,hand,gun,cur:null};objs.set(e,o);return o;
   }
   function play(o,names,once){for(const n of names){const a=o.act[n];if(!a)continue;if(o.cur!==a){a.reset();if(once){a.setLoop(THREE.LoopOnce);a.clampWhenFinished=true}a.fadeIn(.2).play();if(o.cur)o.cur.fadeOut(.2);o.cur=a}return true}return false}
   function drop(e){const o=objs.get(e);scene.remove(o.holder);scene.remove(o.gun);objs.delete(e)}
   const mb=new THREE.Matrix4(),hp=new THREE.Vector3();
-  window.R3D={ok:false,frame(dt,v,list){
+  window.R3D={ok:false,gunOk:false,frame(dt,v,list){
     const w=Math.round(v.W*v.DPR),h=Math.round(v.H*v.DPR);if(cv3.width!==w||cv3.height!==h){renderer.setPixelRatio(v.DPR);renderer.setSize(v.W,v.H,false)}
     cam.aspect=v.W/v.H;cam.fov=2*Math.atan(v.H/2/v.F)*180/Math.PI;cam.updateProjectionMatrix();
     mb.makeBasis(M(v.right),M(v.up),M(v.fwd).negate());cam.quaternion.setFromRotationMatrix(mb);
@@ -648,7 +661,7 @@ if(renderer){
       o.holder.rotation.set(0,Math.atan2(-p.x,-p.z),0);
       if(e.die!=null){if(!play(o,['death','die'],true)){o.holder.rotateX(-Math.min(1.45,e.die*e.die*3))}
         const a=Math.max(0,Math.min(1,1.6-e.die));for(const m of o.mats)m.opacity=a;o.gun.visible=false}
-      else if(e.moving)play(o,['run','walk','idle']);else play(o,e.fireT<1?['shoot','fire','aim','idle']:['idle','walk']);
+      else if(e.moving)play(o,e.kind=='heavy'?['walk','run']:['run','walk','idle']);else play(o,e.fireT<1?['shoot','fire','aim','stance','idle']:['stance','idle','walk']);
       for(const m of o.mats)if(m.emissive)m.emissive.setRGB(e.hitT>0?.6:0,0,0);
       // cover: cut the model along the edge of the object it hides behind
       if(e.cov){const n=M(e.cov.out).normalize();o.plane.normal.copy(n);o.plane.constant=-n.dot(M(e.cov.A))}else o.plane.constant=1e6;
@@ -657,9 +670,27 @@ if(renderer){
     scene.updateMatrixWorld(true);
     for(const e of list){const o=objs.get(e);if(!o.hand)continue;o.hand.getWorldPosition(hp);o.gun.position.copy(hp);o.gun.quaternion.copy(o.holder.quaternion);
 }
-    renderer.render(scene,cam);
+    renderer.clear();renderer.render(scene,cam);
+    let res=null;
+    if(window.R3D.gunOk&&v.gun&&v.gun.show){const g=v.gun,t=performance.now()/1000;
+      gCam.aspect=v.W/v.H;gCam.updateProjectionMatrix();
+      const k=g.recoil,rl=g.reload;
+      vm.position.set(VM.x+Math.sin(t*1.6)*.002,VM.y+Math.sin(t*3.2)*.0015-rl*.12,VM.z+k*.035);
+      vm.rotation.set(k*.22-rl*.6,VM.yaw,rl*.4);
+      vm.updateMatrixWorld(true);wristCut.copy(cutLocal).applyMatrix4(vmIn.matrixWorld); // hide the wrist
+      renderer.clearDepth();renderer.render(gScene,gCam);
+      const w=vmIn.localToWorld(muz.clone()).project(gCam);res={mx:(w.x+1)/2*v.W,my:(1-w.y)/2*v.H};
+    }
+    return res;
   },clear(){for(const e of [...objs.keys()])drop(e);renderer.clear()}};
-  new GLTFLoader().load('models/soldier.glb',g=>{tmpl=g.scene;clips=g.animations;tmpl.updateMatrixWorld(true);
+  const draco=new DRACOLoader();draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/libs/draco/gltf/');
+  const gl=new GLTFLoader();gl.setDRACOLoader(draco);
+  gl.load('models/deagle.glb',g=>{const m=g.scene;const b=new THREE.Box3().setFromObject(m),c=b.getCenter(new THREE.Vector3());
+    m.position.sub(c);vmIn.add(m);muz.set(b.min.x-c.x,b.min.y+(b.max.y-b.min.y)*.8-c.y,0);
+    m.traverse(o=>{if(o.isMesh){o.frustumCulled=false;for(const mt of [].concat(o.material))mt.clippingPlanes=[wristCut]}});window.R3D.gunOk=true},undefined,()=>{});
+  gl.load('models/soldier.glb',g=>{tmpl=g.scene;clips=g.animations;
+    // keep soldiers in place: drop the forward drift baked into run/walk clips
+    for(const c of clips)for(const tr of c.tracks)if(/hips\.position$/i.test(tr.name)){const v=tr.values,x0=v[0],z0=v[2];for(let i=0;i<v.length;i+=3){v[i]=x0;v[i+2]=z0}}tmpl.updateMatrixWorld(true);
     const b=new THREE.Box3().setFromObject(tmpl);scale1=1.8/((b.max.y-b.min.y)||1);footY=b.min.y;window.R3D.ok=true},undefined,()=>{});
 }
 </script>
