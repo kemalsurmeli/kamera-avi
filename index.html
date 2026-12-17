@@ -290,7 +290,11 @@ function clipOK(e,x,y){const C=e.cov;if(!C)return true;const a=project(C.A);if(!
 function hitAt(x,y){
   let best=null;
   for(const e of S.enemies){if(!coverShown(e)||!clipOK(e,x,y))continue;const P=partsOf(e);if(!P)continue;const s=e.sz;
-    let head=Math.hypot(x-P.hd.x,y-P.hd.y)<P.px*.15*s,body=!head&&(segDist(x,y,P.hip,P.ch)<P.px*.27*s||segDist(x,y,P.ch,P.hd)<P.px*.2*s);
+    let head,body;const B=window.R3D&&R3D.ok&&e.bones;
+    if(B&&B.neck){const k=B.ppm*e.sz,hc={x:B.head.x+(B.head.x-B.neck.x)*.6,y:B.head.y+(B.head.y-B.neck.y)*.6};
+      head=Math.hypot(x-hc.x,y-hc.y)<k*.17;
+      body=!head&&(segDist(x,y,B.hips,B.neck)<k*.26||(B.lf&&segDist(x,y,B.hips,B.lf)<k*.13)||(B.rf&&segDist(x,y,B.hips,B.rf)<k*.13)||(B.lh&&segDist(x,y,B.neck,B.lh)<k*.1)||(B.rh&&segDist(x,y,B.neck,B.rh)<k*.1))}
+    else{head=Math.hypot(x-P.hd.x,y-P.hd.y)<P.px*.15*s;body=!head&&(segDist(x,y,P.hip,P.ch)<P.px*.27*s||segDist(x,y,P.ch,P.hd)<P.px*.2*s)}
     if((head||body)&&(!best||P.f.z<best.z))best={e,head,z:P.f.z,x,y}}
   return best;
 }
@@ -639,16 +643,16 @@ async function initDetector(){
   try{
     if(!window.tf)await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
     if(!window.cocoSsd)await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js');
-    D.det=await cocoSsd.load({base:'lite_mobilenet_v2'});return true;
+    D.det=await cocoSsd.load({base:'mobilenet_v2'});return true;
   }catch(e){return false}
 }
 function detectTick(now){ // find people in the camera frame a few times a second
   if(!D.det||D.busy||now-D.last<110||vid.readyState<2||!vid.videoWidth)return;
   D.busy=true;D.last=now;
-  D.det.detect(vid,4,.4).then(r=>{
+  D.det.detect(vid,4,.3).then(r=>{
     const vw=vid.videoWidth,vh=vid.videoHeight,sc=Math.max(W/vw,H/vh),ox=(vw-W/sc)/2,oy=(vh-H/sc)/2,z=ZOOM;
     const m=(x,y)=>[W/2+((x-ox)*sc-W/2)*z,H/2+((y-oy)*sc-H/2)*z];
-    D.boxes=r.filter(p=>p.class=='person').map(p=>{const[a,b]=m(p.bbox[0],p.bbox[1]),[c,d]=m(p.bbox[0]+p.bbox[2],p.bbox[1]+p.bbox[3]);return{x:a,y:b,w:c-a,h:d-b,t:now}});
+    D.boxes=r.filter(p=>p.class=='person').map(p=>{const[a,b]=m(p.bbox[0],p.bbox[1]),[c,d]=m(p.bbox[0]+p.bbox[2],p.bbox[1]+p.bbox[3]);const px=(c-a)*.08;return{x:a-px,y:b,w:c-a+px*2,h:d-b,t:now}});
   }).catch(()=>{}).finally(()=>{D.busy=false});
 }
 function personAt(x,y){for(const b of D.boxes)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h)return{head:y<b.y+b.h*.2,b};return null}
@@ -826,10 +830,12 @@ if(renderer){
       for(const m of [].concat(o.material)){m.clippingPlanes=[plane];m.transparent=true;mats.push(m);
         if(m.color){if(e.kind=='heavy')m.color.multiplyScalar(.3);if(e.kind=='boss')m.color.lerp(new THREE.Color(0xc4a26a),.55);if(e.tint){const c=new THREE.Color(e.tint);m.color.multiply(c);if(m.emissive)m.emissive.copy(c).multiplyScalar(.09)}}}});
     let hand=null;root.traverse(o=>{if(!hand&&/right.?hand$/i.test(o.name))hand=o});
+    const bone=re=>{let b=null;root.traverse(o=>{if(!b&&o.isBone&&re.test(o.name))b=o});return b};
+    const bones={head:bone(/head$/i),neck:bone(/neck$/i),hips:bone(/hips$/i),lf:bone(/left.?foot$/i),rf:bone(/right.?foot$/i),lh:bone(/left.?hand$/i),rh:hand};
     const gun=rifle();gun.traverse(m=>{if(m.isMesh){m.material=m.material.clone();m.material.clippingPlanes=[plane]}});scene.add(gun);gun.scale.setScalar(e.sz);
     const mixer=new THREE.AnimationMixer(root),act={};
     for(const c of clips){const n=c.name.toLowerCase();for(const k of['stance','idle','walk','run','shoot','fire','aim','death','die'])if(n.includes(k)&&!act[k])act[k]=mixer.clipAction(c)}
-    scene.add(holder);const o={holder,mixer,act,plane,mats,hand,gun,cur:null};objs.set(e,o);return o;
+    scene.add(holder);const o={holder,mixer,act,plane,mats,hand,gun,bones,cur:null};objs.set(e,o);return o;
   }
   function play(o,names,once){for(const n of names){const a=o.act[n];if(!a)continue;if(o.cur!==a){a.reset();if(once){a.setLoop(THREE.LoopOnce);a.clampWhenFinished=true}a.fadeIn(.2).play();if(o.cur)o.cur.fadeOut(.2);o.cur=a}return true}return false}
   function drop(e){const o=objs.get(e);scene.remove(o.holder);scene.remove(o.gun);objs.delete(e)}
@@ -850,6 +856,10 @@ if(renderer){
       o.mixer.update(dt);
     }
     scene.updateMatrixWorld(true);
+    // screen positions of the model's own bones, so shots hit what is actually drawn
+    const tv=new THREE.Vector3(),scr=b=>{if(!b)return null;b.getWorldPosition(tv);const d=-tv.clone().applyMatrix4(cam.matrixWorldInverse).z;tv.project(cam);return{x:(tv.x+1)/2*v.W,y:(1-tv.y)/2*v.H,d}};
+    for(const e of list){const o=objs.get(e),B=o.bones;if(!B.head||!B.hips){e.bones=null;continue}
+      const hb={};for(const k in B)hb[k]=scr(B[k]);hb.ppm=v.F/Math.max(.3,hb.hips.d);e.bones=hb}
     for(const e of list){const o=objs.get(e);if(!o.hand)continue;o.hand.getWorldPosition(hp);o.gun.position.copy(hp);o.gun.quaternion.copy(o.holder.quaternion);
 }
     renderer.clear();renderer.render(scene,cam);
