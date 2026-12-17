@@ -29,6 +29,10 @@ button:active{transform:translateY(3px);box-shadow:0 2px 0 #8f6a16}
 #rl{width:64px;height:64px;left:calc(16px + env(safe-area-inset-left));bottom:18px}
 #sc{width:56px;height:56px;left:calc(92px + env(safe-area-inset-left));bottom:22px}
 #sc[hidden],#sh[hidden]{display:none}
+#tl,#tr{width:58px;height:58px;bottom:96px;font-size:13px!important}
+#tl{left:calc(19px + env(safe-area-inset-left))}
+#tr{right:calc(18px + env(safe-area-inset-right));bottom:118px}
+#tl.on,#tr.on{background:#e8b341!important;color:#1b1608!important}
 #sh{width:84px;height:84px;right:calc(150px + env(safe-area-inset-right));bottom:16px;border-color:#5ac8ff!important;color:#bfe8ff!important;font-size:15px!important}
 #sh.on{background:rgba(90,200,255,.45)!important}
 .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
@@ -49,6 +53,8 @@ button.alt{background:#2a2d22;color:#fff;box-shadow:0 5px 0 #111}
   <button id="rl">ŞARJÖR</button>
   <button id="sc" hidden>DÜRBÜN</button>
   <button id="sh" hidden>KALKAN</button>
+  <button id="tl" aria-label="Tabancayı sola eğ">◀ EĞ</button>
+  <button id="tr" aria-label="Tabancayı sağa eğ">EĞ ▶</button>
 </div>
 
 <div class="screen" id="start">
@@ -479,7 +485,7 @@ function drawSN(){
 function drawGun(t){
   const g=GUNS[S.gun],k=S.recoil,rl=S.reloading>0?Math.sin(Math.min(1,1-S.reloading/g.rel)*Math.PI):0;
   const s=Math.min(W,H)/520*g.gs;
-  ctx.save();ctx.translate(W*.84+k*14*s,H*.8+k*18*s+rl*H*.45+Math.sin(t*2)*3);ctx.rotate(.25-k*.12+rl*.5);ctx.scale(s,s);
+  ctx.save();ctx.translate(W*.84+k*14*s,H*.8+k*18*s+rl*H*.45+Math.sin(t*2)*3);ctx.rotate(.25-k*.12+rl*.5+tiltNow*.8);ctx.scale(s,s);
   g.draw();hand();
   if(S.flash>0){ctx.globalAlpha=S.flash;const fx=g.mx,fy=g.my;const gr=ctx.createRadialGradient(fx,fy,0,fx,fy,90);gr.addColorStop(0,'#fff');gr.addColorStop(.3,'#ffe27a');gr.addColorStop(1,'rgba(255,140,30,0)');
     ctx.fillStyle=gr;ctx.beginPath();for(let i=0;i<14;i++){const a=Math.PI+(i-6.5)*.2,R=i%2?40:100+Math.random()*40;ctx.lineTo(fx+Math.cos(a)*R,fy+Math.sin(a)*R*.7)}ctx.fill();ctx.globalAlpha=1}
@@ -534,13 +540,13 @@ function hud(t){
 }
 
 /* ---------- loop ---------- */
-let last=0,DT=0;
+let last=0,DT=0,TILT=0,tiltNow=0;
 function frame(now){
   requestAnimationFrame(frame);
   const t=now/1000,dt=Math.min(.05,(now-last)/1000||0);last=now;
   ctx.setTransform(DPR,0,0,DPR,0,0);ctx.clearRect(0,0,W,H);
   if(!S)return;
-  DT=dt;if(S.duel)detectTick(now);
+  DT=dt;if(S.duel)detectTick(now);tiltNow+=(TILT-tiltNow)*Math.min(1,dt*12);
   updateView();
   if(S.alive){
     const g=GUNS[S.gun];S.cool-=dt;
@@ -582,7 +588,7 @@ function frame(now){
   const list=S.enemies.concat(S.dead).map(e=>[e,project(e.p)]).filter(a=>a[1]).sort((a,b)=>b[1].z-a[1].z);
   const use3d=window.R3D&&R3D.ok,gun3d=window.R3D&&R3D.gunOk&&S.gun=='de'&&!S.scoped;S.muz=null;
   if(window.R3D&&(R3D.ok||R3D.gunOk)){const g=GUNS[S.gun];
-    S.muz=R3D.frame(dt,{fwd,right,up,F,W,H,DPR,gun:{show:gun3d,recoil:Math.min(1,S.recoil),reload:S.reloading>0?Math.sin(Math.min(1,1-S.reloading/GUNS[S.relGun].rel)*Math.PI):0}},use3d?list.map(a=>a[0]):[]);
+    S.muz=R3D.frame(dt,{fwd,right,up,F,W,H,DPR,gun:{show:gun3d,tilt:tiltNow,recoil:Math.min(1,S.recoil),reload:S.reloading>0?Math.sin(Math.min(1,1-S.reloading/GUNS[S.relGun].rel)*Math.PI):0}},use3d?list.map(a=>a[0]):[]);
     if(use3d)for(const[e]of list)overlay3d(e,t)}
   if(!use3d)for(const[e]of list){
     const al=e.die!=null?clamp(1.6-e.die,0,1):1;
@@ -774,6 +780,10 @@ async function startDuel(host){
   D.code=code;initDetector();
   D.net=makeNet(code,host,()=>{if(D.connected)return;D.connected=true;D.me=D.op=0;$('lobby').hidden=true;newRound(true)});
 }
+for(const[id,v]of[['tl',-1],['tr',1]]){const b=$(id);
+  b.addEventListener('pointerdown',e=>{e.stopPropagation();TILT=v;b.classList.add('on')});
+  const off=e=>{if(TILT==v)TILT=0;b.classList.remove('on')};b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('pointerleave',off)}
+addEventListener('keydown',e=>{if(e.code=='KeyZ')TILT=-1;if(e.code=='KeyX')TILT=1});addEventListener('keyup',e=>{if(e.code=='KeyZ'||e.code=='KeyX')TILT=0});
 $('host').addEventListener('click',()=>startDuel(true));
 $('join').addEventListener('click',()=>startDuel(false));
 addEventListener('pointerup',()=>setShield(false));
@@ -848,7 +858,7 @@ if(renderer){
       gCam.aspect=v.W/v.H;gCam.updateProjectionMatrix();
       const k=g.recoil,rl=g.reload;
       vm.position.set(VM.x+Math.sin(t*1.6)*.002,VM.y+Math.sin(t*3.2)*.0015-rl*.12,VM.z+k*.035);
-      vm.rotation.set(k*.22-rl*.6,VM.yaw,rl*.4);
+      vm.rotation.set(k*.22-rl*.6,VM.yaw,rl*.4);vm.rotateOnWorldAxis(new THREE.Vector3(0,0,1),-(g.tilt||0)*.8);vm.position.x-=(g.tilt||0)*.012;
       vm.updateMatrixWorld(true);wristCut.copy(cutLocal).applyMatrix4(vmIn.matrixWorld); // hide the wrist
       renderer.clearDepth();renderer.render(gScene,gCam);
       const w=vmIn.localToWorld(muz.clone()).project(gCam);res={mx:(w.x+1)/2*v.W,my:(1-w.y)/2*v.H};
