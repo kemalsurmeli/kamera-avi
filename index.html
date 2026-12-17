@@ -176,6 +176,17 @@ const TYPES={
   heavy:{hp:230,pts:250,sp:1.1,dmg:[10,16],size:1.08,cam:['#2e3034','#1f2023','#3c3f45','#26282c'],vest:'#16171a',helm:'#202226',face:'#111',mask:true,armor:1.6},
   boss:{hp:900,pts:2000,sp:.8,dmg:[14,22],size:1.18,cam:['#b49a6a','#8c7448','#d2bd8e','#9d8457'],vest:'#6e5a36',helm:null,beret:'#8b1e1e',face:'#b88b65'}
 };
+// uniform looks so soldiers differ from each other: tint for the 3D model, camo for the 2D drawing
+const LOOKS=[
+  {tint:'#ffffff',cam:['#6b7046','#4a4e30','#3a3e25','#8a8458']},  // model's own colours
+  {tint:'#9fb36a',cam:['#5f6b3a','#45502a','#2f3820','#7d8a52']},  // forest green
+  {tint:'#e0c38a',cam:['#b49a6a','#8c7448','#d2bd8e','#9d8457']},  // desert tan
+  {tint:'#7f93c9',cam:['#3d4a6b','#2b3552','#56658c','#1f2740']},  // navy blue
+  {tint:'#b9bcc4',cam:['#7d8088','#5b5e66','#a3a6ad','#44464c']},  // urban grey
+  {tint:'#ffffff',cam:['#d9dde2','#b3b9c2','#eef0f2','#8e96a1']},  // snow
+  {tint:'#c98a5a',cam:['#7a5134','#5b3a24','#9b6a45','#3f281a']},  // brown
+  {tint:'#5d5d5d',cam:['#3b3b3b','#262626','#4f4f4f','#1a1a1a']}   // black ops
+];
 let S=null;
 function newGame(){
   const ammo={};for(const k of ORDER)ammo[k]={mag:GUNS[k].mag,res:GUNS[k].res};
@@ -212,9 +223,9 @@ function findEdge(){
   if(!c.length)return null;c.sort((a,b)=>b.sc-a.sc);return c[Math.floor(Math.random()*Math.min(6,c.length))];
 }
 function makeSoldier(kind,p){
-  const T=TYPES[kind],spots=[];for(let i=0;i<26;i++)spots.push([rnd(-.35,.35),rnd(.05,1.5),rnd(.04,.09),Math.floor(rnd(1,4))]);
+  const T=TYPES[kind],spots=[],look=LOOKS[Math.floor(Math.random()*LOOKS.length)];for(let i=0;i<26;i++)spots.push([rnd(-.35,.35),rnd(.05,1.5),rnd(.04,.09),Math.floor(rnd(1,4))]);
   const e={kind,T,p,hp:T.hp+(kind=='boss'?(S.level-5)*60:0),max:0,ph:Math.random()*6.28,hitT:0,spots,
-    sp:T.sp*(1+S.level*.05),stopD:rnd(5,9),fireT:rnd(2,3.5),flashT:0,strafe:rnd(-1,1)};
+    sp:T.sp*(1+S.level*.05),sz:T.size*(kind=='boss'?1:rnd(.84,1.16)),tint:kind=='rifle'?look.tint:null,cam:kind=='rifle'?look.cam:T.cam,stopD:rnd(5,9),fireT:rnd(2,3.5),flashT:0,strafe:rnd(-1,1)};
   e.max=e.hp;S.enemies.push(e);return e;
 }
 function spawnOpen(kind){
@@ -246,7 +257,7 @@ function levelUp(){
 
 /* ---------- shooting ---------- */
 function partsOf(e){
-  const s=e.T.size,f=project(e.p),h=project(add(e.p,[0,0,1.8*s]));if(!f||!h)return null;
+  const s=e.sz,f=project(e.p),h=project(add(e.p,[0,0,1.8*s]));if(!f||!h)return null;
   const hd=project(add(e.p,[0,0,1.63*s])),ch=project(add(e.p,[0,0,1.15*s])),hip=project(add(e.p,[0,0,.2*s]));
   return{f,h,hd,ch,hip,px:Math.hypot(h.x-f.x,h.y-f.y)/1.8};
 }
@@ -255,7 +266,7 @@ function clipOK(e,x,y){const C=e.cov;if(!C)return true;const a=project(C.A);if(!
   return C.vert?(C.side>0?x>a.x:x<a.x):y<a.y}
 function hitAt(x,y){
   let best=null;
-  for(const e of S.enemies){if(!coverShown(e)||!clipOK(e,x,y))continue;const P=partsOf(e);if(!P)continue;const s=e.T.size;
+  for(const e of S.enemies){if(!coverShown(e)||!clipOK(e,x,y))continue;const P=partsOf(e);if(!P)continue;const s=e.sz;
     let head=Math.hypot(x-P.hd.x,y-P.hd.y)<P.px*.15*s,body=!head&&(segDist(x,y,P.hip,P.ch)<P.px*.27*s||segDist(x,y,P.ch,P.hd)<P.px*.2*s);
     if((head||body)&&(!best||P.f.z<best.z))best={e,head,z:P.f.z,x,y}}
   return best;
@@ -314,7 +325,7 @@ $('slots').addEventListener('pointerdown',e=>{e.stopPropagation();const b=e.targ
 /* ---------- drawing: soldier ---------- */
 function rr(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
 function poly(pts,fill){ctx.fillStyle=fill;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fill()}
-function camo(e,path){ctx.save();path();ctx.clip();const c=e.T.cam;ctx.fillStyle=c[0];ctx.fillRect(-1,-2,2,2.2);
+function camo(e,path){ctx.save();path();ctx.clip();const c=e.cam;ctx.fillStyle=c[0];ctx.fillRect(-1,-2,2,2.2);
   for(const s of e.spots){ctx.fillStyle=c[s[3]];ctx.beginPath();ctx.ellipse(s[0],-s[1],s[2]*1.6,s[2],s[0]*3,0,7);ctx.fill()}
   ctx.restore()}
 function drawSoldier(e,t,alpha){
@@ -322,7 +333,7 @@ function drawSoldier(e,t,alpha){
   const T=e.T,aim=e.fireT<1||e.halt,walk=!aim&&!e.cov&&!e.dead?Math.sin(t*9+e.ph):0;
   ctx.save();ctx.globalAlpha=alpha;ctx.translate(P.f.x,P.f.y);
   ctx.rotate(Math.atan2(P.h.x-P.f.x,-(P.h.y-P.f.y))+(e.die!=null?e.fallDir*Math.min(1.45,e.die*e.die*3):0));
-  const s=P.px*T.size;ctx.scale(s,s);ctx.lineJoin='round';
+  const s=P.px*e.sz;ctx.scale(s,s);ctx.lineJoin='round';
   // ground shadow
   ctx.fillStyle='rgba(0,0,0,.28)';ctx.beginPath();ctx.ellipse(0,0,.38,.07,0,0,7);ctx.fill();
   // legs
@@ -536,7 +547,7 @@ function frame(now){
         const d=Math.hypot(...e.p),pan=clamp(dot(e.p,right)/d,-1,1);e.flashT=.08;sfx.enemy(d,pan);
         if(Math.random()>=clamp(.8-d*.035,.3,.7))sfx.whiz(pan);else{const dm=rnd(...e.T.dmg);S.hp-=dm;S.hurt=1;S.shake=Math.min(1,S.shake+.6);sfx.hurt();navigator.vibrate&&navigator.vibrate(120);
           if(S.hp<=0){gameOver();break}}
-        const q=project(add(e.p,[0,0,1.4*e.T.size]));if(q)S.tracers.push({x:q.x,y:q.y,t:.12});
+        const q=project(add(e.p,[0,0,1.4*e.sz]));if(q)S.tracers.push({x:q.x,y:q.y,t:.12});
         e.fireT=rnd(1.8,3.4)/(1+S.level*.06);
       }
     }
@@ -580,7 +591,7 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 function overlay3d(e,t){ // muzzle glint, flash and health bar on top of the 3D model
-  if(e.die!=null||!coverShown(e))return;const s=e.T.size,m=project(add(e.p,[0,0,1.05*s]));if(!m)return;const k=m.s;
+  if(e.die!=null||!coverShown(e))return;const s=e.sz,m=project(add(e.p,[0,0,1.05*s]));if(!m)return;const k=m.s;
   const a=project(add(e.cov?e.cov.A:e.p,[0,0,0]));if(e.cov&&a&&!clipOK(e,m.x,m.y))return;
   if(e.fireT<.45&&e.fireT>0){ctx.fillStyle='rgba(255,40,30,'+(.5+.5*Math.sin(t*40))+')';ctx.beginPath();ctx.arc(m.x,m.y,Math.max(3,k*.05),0,7);ctx.fill()}
   if(e.flashT>0){ctx.fillStyle='#fff2a8';ctx.beginPath();for(let i=0;i<12;i++){const an=i/12*6.283,R=(i%2?.08:.22)*k;ctx.lineTo(m.x+Math.cos(an)*R,m.y+Math.sin(an)*R)}ctx.fill()}
@@ -638,13 +649,13 @@ if(renderer){
     const box=(x,y,z,px,py,pz,mat=m)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(x,y,z),mat);b.position.set(px,py,pz);g.add(b)};
     box(.05,.07,.42,0,0,.12);box(.025,.025,.3,0,.015,.48);box(.04,.12,.05,0,-.09,.12);box(.035,.1,.04,0,-.06,-.04,w);box(.045,.08,.26,0,-.01,-.2,w);return g}
   function make(e){
-    const root=SkeletonUtils.clone(tmpl),holder=new THREE.Group(),sc=scale1*e.T.size;root.scale.multiplyScalar(sc);root.position.y=-footY*sc;holder.add(root);
+    const root=SkeletonUtils.clone(tmpl),holder=new THREE.Group(),sc=scale1*e.sz;root.scale.multiplyScalar(sc);root.position.y=-footY*sc;holder.add(root);
     const plane=new THREE.Plane(new THREE.Vector3(0,1,0),1e6),mats=[];
     root.traverse(o=>{if(!o.isMesh)return;o.frustumCulled=false;o.material=Array.isArray(o.material)?o.material.map(x=>x.clone()):o.material.clone();
       for(const m of [].concat(o.material)){m.clippingPlanes=[plane];m.transparent=true;mats.push(m);
-        if(m.color){if(e.kind=='heavy')m.color.multiplyScalar(.3);if(e.kind=='boss')m.color.lerp(new THREE.Color(0xc4a26a),.55)}}});
+        if(m.color){if(e.kind=='heavy')m.color.multiplyScalar(.3);if(e.kind=='boss')m.color.lerp(new THREE.Color(0xc4a26a),.55);if(e.tint){const c=new THREE.Color(e.tint);m.color.multiply(c);if(m.emissive)m.emissive.copy(c).multiplyScalar(.09)}}}});
     let hand=null;root.traverse(o=>{if(!hand&&/right.?hand$/i.test(o.name))hand=o});
-    const gun=rifle();gun.traverse(m=>{if(m.isMesh){m.material=m.material.clone();m.material.clippingPlanes=[plane]}});scene.add(gun);gun.scale.setScalar(e.T.size);
+    const gun=rifle();gun.traverse(m=>{if(m.isMesh){m.material=m.material.clone();m.material.clippingPlanes=[plane]}});scene.add(gun);gun.scale.setScalar(e.sz);
     const mixer=new THREE.AnimationMixer(root),act={};
     for(const c of clips){const n=c.name.toLowerCase();for(const k of['stance','idle','walk','run','shoot','fire','aim','death','die'])if(n.includes(k)&&!act[k])act[k]=mixer.clipAction(c)}
     scene.add(holder);const o={holder,mixer,act,plane,mats,hand,gun,cur:null};objs.set(e,o);return o;
@@ -662,7 +673,7 @@ if(renderer){
       if(e.die!=null){if(!play(o,['death','die'],true)){o.holder.rotateX(-Math.min(1.45,e.die*e.die*3))}
         const a=Math.max(0,Math.min(1,1.6-e.die));for(const m of o.mats)m.opacity=a;o.gun.visible=false}
       else if(e.moving)play(o,e.kind=='heavy'?['walk','run']:['run','walk','idle']);else play(o,e.fireT<1?['shoot','fire','aim','stance','idle']:['stance','idle','walk']);
-      for(const m of o.mats)if(m.emissive)m.emissive.setRGB(e.hitT>0?.6:0,0,0);
+      if(e.hitT>0||o.hitOn){o.hitOn=e.hitT>0;const em=e.tint&&!o.hitOn?new THREE.Color(e.tint).multiplyScalar(.09):new THREE.Color(o.hitOn?.6:0,0,0);for(const m of o.mats)if(m.emissive)m.emissive.copy(em)}
       // cover: cut the model along the edge of the object it hides behind
       if(e.cov){const n=M(e.cov.out).normalize();o.plane.normal.copy(n);o.plane.constant=-n.dot(M(e.cov.A))}else o.plane.constant=1e6;
       o.mixer.update(dt);
