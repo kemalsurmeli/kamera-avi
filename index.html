@@ -646,21 +646,37 @@ function detectTick(now){ // find people in the camera frame a few times a secon
   }).catch(()=>{}).finally(()=>{D.busy=false});
 }
 function personAt(x,y){for(const b of D.boxes)if(x>b.x&&x<b.x+b.w&&y>b.y&&y<b.y+b.h)return{head:y<b.y+b.h*.2,b};return null}
+// Connection goes through a public MQTT relay over secure websockets, so it works on any Wi-Fi or mobile network.
+const BROKERS=(new URLSearchParams(location.search).get('broker')||'wss://broker.hivemq.com:8884/mqtt,wss://broker.emqx.io:8084/mqtt').split(',');
 function makeNet(code,host,onOpen){
-  const send=o=>{try{D.chan&&D.chan.send(JSON.stringify(o))}catch(e){}};
-  const recv=m=>{try{onMsg(typeof m=='string'?JSON.parse(m):m)}catch(e){}};
-  if(/yerel/.test(location.search)){ // two tabs on one device, for testing
-    const bc=new BroadcastChannel('kameraavi-'+code);D.chan={send:s=>bc.postMessage(s)};bc.onmessage=e=>recv(e.data);
-    if(host)bc.addEventListener('message',function f(e){if(JSON.parse(e.data).t=='hello'){bc.removeEventListener('message',f);send({t:'hello'});onOpen()}});
-    else{send({t:'hello'});bc.addEventListener('message',function f(e){if(JSON.parse(e.data).t=='hello'){bc.removeEventListener('message',f);onOpen()}})}
-    return{send};
+  const me=Math.random().toString(36).slice(2,10),topic='kameraavi/v1/'+code;
+  let cl=null,peerSeen=0,opened=false,hello=null,hb=null,bi=0;
+  const send=o=>{if(cl&&cl.connected){o.f=me;cl.publish(topic,JSON.stringify(o))}};
+  const open=()=>{if(opened)return;opened=true;peerSeen=performance.now();clearInterval(hello);onOpen()};
+  const recv=m=>{if(m.f===me)return;peerSeen=performance.now();
+    if(m.t=='hello'){if(host)send({t:'hello'});open();return}
+    if(m.t=='ping')return;onMsg(m)};
+  if(/yerel/.test(location.search)&&!new URLSearchParams(location.search).get('broker')){ // two tabs on one device, for testing
+    const bc=new BroadcastChannel(topic);cl={connected:true,publish:(t,s)=>bc.postMessage(s)};bc.onmessage=e=>recv(JSON.parse(e.data));
+    if(!host)hello=setInterval(()=>send({t:'hello'}),700);
+  }else{
+    const go=()=>{
+      $('lstat').textContent=(host?'Oda kodu: '+code+'. ':'')+'Sunucuya bağlanılıyor…';
+      cl=mqtt.connect(BROKERS[bi],{clientId:'ka_'+me,clean:true,connectTimeout:8000,reconnectPeriod:2000,keepalive:30});
+      cl.on('connect',()=>{cl.subscribe(topic,{qos:0});
+        $('lstat').textContent=host?'Oda kodu: '+code+'. Rakibin bu kodla katılsın.':'Rakip aranıyor…';
+        if(!host&&!hello){hello=setInterval(()=>send({t:'hello'}),800);setTimeout(()=>{if(!opened)$('lstat').textContent='Bu kodla açık bir oda bulunamadı. Kodu kontrol et, oda kuran telefon ekranı açık tutsun.'},12000)}});
+      cl.on('message',(t,buf)=>{try{recv(JSON.parse(buf.toString()))}catch(e){}});
+      cl.on('error',()=>{});
+      // try the next relay if this one does not answer
+      setTimeout(()=>{if(cl&&!cl.connected&&!opened&&bi<BROKERS.length-1){cl.end(true);bi++;go()}},9000);
+    };go();
   }
-  const peer=host?new Peer('kameraavi-'+code):new Peer();
-  const wire=c=>{D.chan=c;c.on('data',recv);c.on('open',onOpen);c.on('close',()=>{D.connected=false;if(S&&S.duel)S.banner={t:99,txt:'Bağlantı koptu',sub:'Rakip oyundan çıktı'}})};
-  peer.on('error',e=>{$('lstat').textContent=e.type=='unavailable-id'?'Bu oda kodu kullanımda, tekrar dene.':e.type=='peer-unavailable'?'Bu kodla bir oda yok.':'Bağlantı hatası: '+e.type});
-  if(host)peer.on('connection',c=>{wire(c);if(c.open)onOpen()});
-  else peer.on('open',()=>wire(peer.connect('kameraavi-'+code,{reliable:true})));
-  D.peer=peer;return{send};
+  hb=setInterval(()=>{if(!opened)return;send({t:'ping'});
+    const lost=performance.now()-peerSeen>9000;
+    if(lost&&D.connected){D.connected=false;if(S&&S.duel)S.banner={t:9999,txt:'Bağlantı koptu',sub:'Rakip bekleniyor…'}}
+    else if(!lost&&!D.connected&&S&&S.duel){D.connected=true;S.banner={t:1.5,txt:'Rakip geri döndü',sub:''}}},2000);
+  return{send};
 }
 function onMsg(m){
   if(!S||!S.duel)return;
@@ -754,9 +770,8 @@ async function startDuel(host){
   const code=host?String(Math.floor(1000+Math.random()*9000)):$('code').value.replace(/\D/g,'');
   if(!host&&code.length!=4){$('lstat').textContent='4 haneli kodu yaz.';return}
   $('lstat').textContent='Hazırlanıyor…';await setup();
-  if(!window.Peer&&!/yerel/.test(location.search)){try{await loadScript('https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js')}catch(e){$('lstat').textContent='Bağlantı kütüphanesi yüklenemedi.';return}}
+  if(!window.mqtt){try{await loadScript('https://cdn.jsdelivr.net/npm/mqtt@5.18.0/dist/mqtt.min.js')}catch(e){$('lstat').textContent='Bağlantı kütüphanesi yüklenemedi, interneti kontrol et.';return}}
   D.code=code;initDetector();
-  $('lstat').textContent=host?'Oda kodu: '+code+'. Rakibin bu kodla katılsın.':'Odaya bağlanılıyor…';
   D.net=makeNet(code,host,()=>{if(D.connected)return;D.connected=true;D.me=D.op=0;$('lobby').hidden=true;newRound(true)});
 }
 $('host').addEventListener('click',()=>startDuel(true));
