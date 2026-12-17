@@ -222,16 +222,17 @@ function spawnOpen(kind){
   makeSoldier(kind,[Math.sin(y)*d,Math.cos(y)*d,-1.6]);
 }
 function spawnCover(kind){
-  let ed=findEdge();if(!ed)ed={vert:Math.random()<.6,x:rnd(.2,.8)*W,y:rnd(.35,.7)*H};
-  const dir=norm(add(add(fwd,right,(ed.x-W/2)/F),up,-(ed.y-H/2)/F));
-  // keep soldiers at a believable distance on the floor
-  let d=rnd(6,11);if(dir[2]<-.05)d=Math.min(d,1.6/-dir[2]+1.5);
-  const A=dir.map(v=>v*d);let vert=ed.vert,base,out,side=1,mn,mx;
-  if(!vert&&(A[2]-1.3>-.6||A[2]-1.3<-3.2))vert=true;
-  if(vert){side=ed.x<W/2?1:-1;out=norm([right[0]*side,right[1]*side,0]);base=[A[0],A[1],-1.6];mn=-.75;mx=.45}
+  // pick an object edge on screen that no other soldier is using
+  let ed=null,dir,d,A;
+  for(let tries=0;tries<5;tries++){
+    const c=findEdge()||{x:rnd(.2,.8)*W,y:rnd(.35,.7)*H};
+    dir=norm(add(add(fwd,right,(c.x-W/2)/F),up,-(c.y-H/2)/F));
+    d=rnd(6,11);if(dir[2]<-.05)d=Math.min(d,1.6/-dir[2]+1.5);A=dir.map(v=>v*d);
+    ed=c;if(!S.enemies.some(o=>Math.hypot(o.p[0]-A[0],o.p[1]-A[1])<2.2))break}let vert=true,base,out,side=1,mn,mx; // always step out sideways so the whole soldier ends up in view
+  if(vert){side=ed.x<W/2?1:-1;out=norm([right[0]*side,right[1]*side,0]);base=[A[0],A[1],-1.6];mn=-.75;mx=1.05}
   else{out=[0,0,1];base=[A[0],A[1],A[2]-1.3];mn=-1;mx=0}
   const e=makeSoldier(kind,base.slice());
-  e.cov={A,base,out,vert,side,mn,mx,off:mn,st:'out',t:rnd(1.6,2.4),n:vert&&Math.random()<.5?Math.floor(rnd(2,4)):99};
+  e.cov={A,base,out,vert,side,mn,mx,off:mn,st:'out',t:rnd(1.6,2.4),n:Math.random()<.35?2:1};
   e.fireT=rnd(.9,1.5);
 }
 function coverShown(e){const C=e.cov;return!C||C.off>(C.vert?-.25:-.5)}
@@ -519,9 +520,8 @@ function frame(now){
     for(const e of S.enemies){
       e.hitT-=dt;e.flashT-=dt;
       if(e.cov){const C=e.cov;C.t-=dt;e.moving=false;
-        if(C.t<=0){if(C.st=='out'){C.st='in';C.t=rnd(1.2,2.2);C.n--}else{C.st='out';C.t=rnd(1.8,2.8);e.fireT=rnd(.8,1.4)}}
-        if(C.n<=0&&C.st=='in'&&C.off<=C.mn+.05){e.cov=null}
-        else{const tg=C.st=='out'?C.mx:C.mn;C.off+=clamp(tg-C.off,-dt*2.2,dt*2.2);e.p=add(C.base,C.out,C.off)}
+        if(C.t<=0){if(C.st=='out'){if(C.n<=1&&C.off>=C.mx-.05){e.cov=null;e.moving=false}else{C.st='in';C.t=rnd(1.2,2.2);C.n--}}else{C.st='out';C.t=rnd(1.8,2.8);e.fireT=rnd(.8,1.4)}}
+        if(e.cov){const tg=C.st=='out'?C.mx:C.mn;C.off+=clamp(tg-C.off,-dt*2.2,dt*2.2);e.p=add(C.base,C.out,C.off)}
       }else{
         const d=Math.hypot(e.p[0],e.p[1]);e.halt=d<=e.stopD;
         if(!e.halt&&e.fireT>1){const dx=-e.p[0]/d,dy=-e.p[1]/d,sw=Math.sin(t*.8+e.ph)*e.strafe;
